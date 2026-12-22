@@ -2,6 +2,32 @@ const maxPhotos = 3;
 const maxPhotoBytes = 9_000_000;
 const allowedPhotoTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
+async function preparePhoto(file) {
+  if (file.size <= 350_000 || typeof createImageBitmap !== 'function') return file;
+
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext('2d', { alpha: false });
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const compressed = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.78));
+    if (compressed?.type === 'image/jpeg' && compressed.size < file.size) {
+      return new File([compressed], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: compressed.type });
+    }
+  } catch {
+    // Keep the original photo if the browser cannot resize it.
+  } finally {
+    bitmap?.close();
+  }
+  return file;
+}
+
 document.querySelectorAll('form[data-quote-form]').forEach(form => {
   const submitButton = form.querySelector('button[type="submit"]');
   const status = form.querySelector('[role="status"]');
@@ -30,6 +56,7 @@ document.querySelectorAll('form[data-quote-form]').forEach(form => {
     emailLink.href = emailAddress + '?subject=' + encodeURIComponent('Vehicle quote request')
       + '&body=' + encodeURIComponent(message);
   });
+  const preparedPhotos = new WeakMap();
   let photos = [];
   let submitting = false;
 
@@ -67,6 +94,9 @@ document.querySelectorAll('form[data-quote-form]').forEach(form => {
       status.textContent = 'Choose non-empty JPG, PNG or WebP photos.';
       return;
     }
+    selected.forEach(file => {
+      if (!preparedPhotos.has(file)) preparedPhotos.set(file, preparePhoto(file));
+    });
     photos = selected;
     status.textContent = '';
     showPhotos();
@@ -78,17 +108,21 @@ document.querySelectorAll('form[data-quote-form]').forEach(form => {
 
     const fields = new FormData(form);
     fields.delete(photoInput.name);
-    photos.forEach((file, index) => {
-      fields.append(index === 0 ? 'attachment' : 'attachment' + (index + 1), file);
-    });
-
     alternative.hidden = true;
     submitting = true;
     submitButton.disabled = true;
     photoInput.disabled = true;
     status.textContent = 'Sending your quote request…';
+    const slowNotice = setTimeout(() => {
+      status.textContent = 'Still waiting for confirmation. You can keep waiting or email your quote directly.';
+      alternative.hidden = false;
+    }, 5000);
 
     try {
+      const attachments = await Promise.all(photos.map(file => preparedPhotos.get(file)));
+      attachments.forEach((file, index) => {
+        fields.append(index === 0 ? 'attachment' : 'attachment' + (index + 1), file);
+      });
       const response = await fetch(endpoint, {
         method: 'POST',
         headers: { Accept: 'application/json' },
@@ -101,6 +135,7 @@ document.querySelectorAll('form[data-quote-form]').forEach(form => {
         return;
       }
 
+      alternative.hidden = true;
       form.reset();
       photos = [];
       showPhotos();
@@ -110,6 +145,7 @@ document.querySelectorAll('form[data-quote-form]').forEach(form => {
     } catch {
       showSendFailure();
     } finally {
+      clearTimeout(slowNotice);
       submitting = false;
       submitButton.disabled = false;
       photoInput.disabled = false;
