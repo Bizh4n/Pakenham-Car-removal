@@ -7,9 +7,29 @@ document.querySelectorAll('form[data-quote-form]').forEach(form => {
   const status = form.querySelector('[role="status"]');
   const photoInput = form.querySelector('input[type="file"]');
   const photoList = form.querySelector('[data-photo-list]');
+  const alternative = form.querySelector('[data-quote-alternative]');
+  const emailLink = form.querySelector('[data-quote-email]');
+  const emailAddress = emailLink.href;
   const endpoint = new URL(form.action);
   endpoint.pathname = '/ajax' + endpoint.pathname;
-  const sendFailed = 'We could not confirm your quote was sent. Please try again or call 0481 858 107.';
+  function showSendFailure() {
+    status.textContent = 'The website could not confirm delivery. Email your quote below or call 0481 858 107.';
+    alternative.hidden = false;
+  }
+
+  emailLink.addEventListener('click', () => {
+    const labels = {
+      service: 'Service', name: 'Name', phone: 'Phone', vehicle: 'Vehicle',
+      year: 'Year', suburb: 'Pickup suburb', condition: 'Condition'
+    };
+    const fields = new FormData(form);
+    const message = Object.entries(labels)
+      .filter(([key]) => fields.get(key))
+      .map(([key, label]) => label + ': ' + fields.get(key))
+      .join('\n');
+    emailLink.href = emailAddress + '?subject=' + encodeURIComponent('Vehicle quote request')
+      + '&body=' + encodeURIComponent(message);
+  });
   let photos = [];
   let submitting = false;
 
@@ -62,6 +82,7 @@ document.querySelectorAll('form[data-quote-form]').forEach(form => {
       fields.append(index === 0 ? 'attachment' : 'attachment' + (index + 1), file);
     });
 
+    alternative.hidden = true;
     submitting = true;
     submitButton.disabled = true;
     photoInput.disabled = true;
@@ -72,11 +93,11 @@ document.querySelectorAll('form[data-quote-form]').forEach(form => {
         method: 'POST',
         headers: { Accept: 'application/json' },
         body: photos.length ? fields : new URLSearchParams(fields),
-        signal: AbortSignal.timeout(45000)
+        signal: AbortSignal.timeout(18000)
       });
       const result = await response.json();
       if (!response.ok || (result.success !== true && result.success !== 'true')) {
-        status.textContent = sendFailed;
+        showSendFailure();
         return;
       }
 
@@ -87,7 +108,7 @@ document.querySelectorAll('form[data-quote-form]').forEach(form => {
       window.dataLayer = window.dataLayer || [];
       window.dataLayer.push({ event: 'quote_form_success' });
     } catch {
-      status.textContent = sendFailed;
+      showSendFailure();
     } finally {
       submitting = false;
       submitButton.disabled = false;

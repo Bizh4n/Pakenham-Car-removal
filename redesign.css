@@ -102,3 +102,6 @@ footer { background: var(--dark); color: #eef5ec; padding-block: 2.3rem; }
   .mobile-actions a { display: grid; place-items: center; min-height: 52px; color: white; font-size: .85rem; font-weight: 750; text-decoration: none; }
   .mobile-actions a:last-child { background: var(--accent); color: var(--dark); }
 }
+.quote-alternative { margin-block-start: .7rem; font-size: .88rem; }
+.quote-alternative a { display: inline-block; font-weight: 750; }
+.quote-alternative span { display: block; color: var(--muted); }
